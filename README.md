@@ -14,7 +14,7 @@ local `com.valhalla.thor.extension.api` package. That is gone. The contract is n
 library on **Maven Central**:
 
 ```
-io.github.trinadhthatakula:thor-extension-api:1.0.0
+com.trinadhthatakula:thor-extension-api:1.0.1
 ```
 
 You depend on it as **`compileOnly`** — never bundle it. There is also a shared, theme-agnostic
@@ -58,7 +58,7 @@ contract classes, Asgard, and Compose all resolve from the **host at runtime**. 
 against them but must **not** ship them:
 
 ```kotlin
-compileOnly(libs.thor.extension.api)   // io.github.trinadhthatakula:thor-extension-api:1.0.0
+compileOnly(libs.thor.extension.api)   // com.trinadhthatakula:thor-extension-api:1.0.1
 compileOnly(libs.asgard)               // com.trinadhthatakula:asgard:1.0.0
 compileOnly(platform(libs.androidx.compose.bom))
 compileOnly(libs.androidx.ui)
