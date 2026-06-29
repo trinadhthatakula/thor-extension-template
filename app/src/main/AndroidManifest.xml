@@ -1,10 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    
+
+    <!-- A Composable extension needs no launcher icon and no Activity of its own: Thor renders your
+         ConfigurationScreen inside its own UI. The application only has to be discoverable and
+         declare which class implements the contract. -->
     <application android:hasCode="true">
-        <!-- Tells Thor Core which class implements the contract -->
         <meta-data
             android:name="thor.extension.class"
-            android:value="com.valhalla.thor.ext.sample.SampleDebloatExtension" />
+            android:value="com.valhalla.thor.ext.sample.SampleAutomationExtension" />
         <meta-data
             android:name="thor.extension.api.version"
             android:value="1" />

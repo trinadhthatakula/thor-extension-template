@@ -2,6 +2,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
+    // Required to compile the @Composable ConfigurationScreen this extension provides.
+    alias(libs.plugins.kotlin.compose)
 }
 
 kotlin {
@@ -35,8 +37,24 @@ android {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
+    buildFeatures {
+        compose = true
+    }
 }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+
+    // ── Everything below is provided by the Thor host at RUNTIME, so it is `compileOnly`. ──
+    // The recommended extension model provides a @Composable ConfigurationScreen that Thor renders
+    // inside ITS OWN process (it loads your class via a PathClassLoader parented to Thor's
+    // classloader) and ITS OWN MaterialTheme. So the contract, the Asgard component library, and
+    // Compose itself all resolve from Thor at runtime. Depend on them only to compile — do NOT
+    // bundle them: duplicate classes would be dead weight (shadowed by the host) and bundling the
+    // contract specifically would break the cross-classloader `instanceof` check Thor relies on.
+    compileOnly(libs.thor.extension.api)
+    compileOnly(libs.asgard)
+    compileOnly(platform(libs.androidx.compose.bom))
+    compileOnly(libs.androidx.ui)
+    compileOnly(libs.androidx.material3)
 }
