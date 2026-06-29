@@ -6,7 +6,7 @@ agp = "9.4.0-alpha02"
 kotlin = "2.4.0"
 coreKtx = "1.19.0"
 # Thor extension contract — published to Maven Central; provided by the Thor host at runtime.
-thorExtensionApi = "1.0.1"
+thorExtensionApi = "2.0.0"
 # Asgard — theme-agnostic Expressive Compose component library (Maven Central).
 asgard = "1.0.0"
 # Compose / Material 3 — only needed by extensions that ship their own UI (Activities).

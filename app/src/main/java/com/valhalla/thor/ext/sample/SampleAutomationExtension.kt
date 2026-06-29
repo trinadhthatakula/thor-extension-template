@@ -62,7 +62,7 @@ class SampleAutomationExtension : AutomationExtension {
      * Optional background hook, called by Thor when a registered event fires. Runs off the UI in
      * Thor's process. Use [shellExecutor] for privileged commands and [dataStore] for persistence.
      */
-    override fun onTrigger(
+    override suspend fun onTrigger(
         context: Context,
         eventType: String,
         shellExecutor: ShellExecutor,
