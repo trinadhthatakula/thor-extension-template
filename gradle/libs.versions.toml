@@ -5,28 +5,36 @@ minSdk = "28"
 agp = "9.4.0-alpha02"
 kotlin = "2.4.0"
 coreKtx = "1.19.0"
-# Thor extension contract — published to Maven Central; provided by the Thor host at runtime.
-thorExtensionApi = "2.0.0"
-# Asgard — theme-agnostic Expressive Compose component library (Maven Central).
-asgard = "1.0.0"
-# Compose / Material 3 — only needed by extensions that ship their own UI (Activities).
+activityCompose = "1.13.0"
 composeBom = "2026.06.00"
 material3 = "1.5.0-alpha22"
-activityCompose = "1.13.0"
+lifecycleRuntimeKtx = "2.11.0"
+# Thor extension contract — published to Maven Central; loaded by the Thor host at runtime, so
+# consumed as `compileOnly` (see app/build.gradle.kts).
+thorExtensionApi = "3.0.0"
+# Asgard — theme-agnostic Expressive Compose component library (Maven Central). BUNDLED, because the
+# config UI now renders in the extension's OWN process (see README + ExtTheme.kt).
+asgard = "2.0.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
-# Depend on this as `compileOnly`: Thor loads your extension classes into its own process and
-# provides these contract classes at runtime (see README). Do NOT bundle them.
-thor-extension-api = { module = "com.trinadhthatakula:thor-extension-api", version.ref = "thorExtensionApi" }
-# Depend on this as `implementation` ONLY for extensions with their own UI Activity, which runs in
-# your extension's own process and must therefore bundle its UI toolkit.
-asgard = { module = "com.trinadhthatakula:asgard", version.ref = "asgard" }
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-ui = { group = "androidx.compose.ui", name = "ui" }
+androidx-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
+androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 # Explicit alpha for Expressive Material 3 (ButtonGroup, ToggleButton, MotionScheme) used by Asgard.
 androidx-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
-androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
+androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycleRuntimeKtx" }
+
+# Thor extension contract — provided by the host app at runtime, so consume as `compileOnly`. Do NOT
+# bundle it: doing so breaks the cross-classloader `instanceof` check Thor uses to recognise your
+# extension class.
+thor-extension-api = { module = "com.trinadhthatakula:thor-extension-api", version.ref = "thorExtensionApi" }
+# Asgard UI components — BUNDLED (`implementation`), because your config Activity runs in your OWN
+# process and must carry its own copy of the UI toolkit.
+asgard = { module = "com.trinadhthatakula:asgard", version.ref = "asgard" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
