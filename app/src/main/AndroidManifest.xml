@@ -1,14 +1,46 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- A Composable extension needs no launcher icon and no Activity of its own: Thor renders your
-         ConfigurationScreen inside its own UI. The application only has to be discoverable and
-         declare which class implements the contract. -->
-    <application android:hasCode="true">
+    <!-- An extension declares which class implements the contract, plus (optionally) its own config
+         UI. That UI is a normal exported Activity in THIS APK, launched by Thor via the CONFIGURE
+         action and rendered in THIS app's own process — Thor no longer renders any @Composable from
+         the extension (the old in-host ConfigurationScreen was removed in api 3.0.0). -->
+    <application
+        android:hasCode="true"
+        android:label="Thor Sample Extension"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <!-- Tells Thor Core which class implements the contract. -->
         <meta-data
             android:name="thor.extension.class"
             android:value="com.valhalla.thor.ext.sample.SampleAutomationExtension" />
+        <!-- api.version 2: this extension targets the 3.0.0 contract (out-of-process config UI). -->
         <meta-data
             android:name="thor.extension.api.version"
-            android:value="1" />
+            android:value="2" />
+
+        <!-- Config store: the config UI (this process) writes settings here; the extension's
+             onTrigger (Thor's process) can read them back via this exported provider's IPC. Backed by
+             PRIVATE prefs — the exported provider call is the only cross-process reach. -->
+        <provider
+            android:name=".SampleConfigProvider"
+            android:authorities="com.valhalla.thor.ext.sample.config"
+            android:exported="true" />
+
+        <!-- Configuration UI, launched by Thor via the CONFIGURE action
+             (ThorExtensionContract.ACTION_CONFIGURE). Runs in THIS app's own process (own
+             Compose/Asgard) so no runtime types cross into Thor. Must be exported for Thor (a
+             different app) to start it. Theme.Translucent.NoTitleBar lets the ModalBottomSheet slide
+             up over a scrim; use @android:style/Theme.DeviceDefault.NoActionBar instead if you want a
+             full-screen Scaffold. -->
+        <activity
+            android:name=".SampleConfigActivity"
+            android:exported="true"
+            android:label="Thor Sample Extension"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.valhalla.thor.extension.action.CONFIGURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

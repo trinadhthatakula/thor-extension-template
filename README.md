@@ -7,67 +7,75 @@ dynamically by the core application.
 
 ---
 
-## What changed (read this first)
+## What changed in api 3.0.0 (read this first)
 
-Earlier versions of this template **vendored a copy** of the extension contract interfaces into a
-local `com.valhalla.thor.extension.api` package. That is gone. The contract is now a published
-library on **Maven Central**:
+The extension contract is a published library on **Maven Central**:
 
 ```
-com.trinadhthatakula:thor-extension-api:1.0.1
+com.trinadhthatakula:thor-extension-api:3.0.0
 ```
 
-You depend on it as **`compileOnly`** — never bundle it. There is also a shared, theme-agnostic
-Compose component library, **Asgard** (`com.trinadhthatakula:asgard:1.0.0`), that Thor itself uses;
-your extension UI should use it too so it matches the host.
+**3.0.0 removed the in-host UI model.** The old `@Composable AutomationExtension.ConfigurationScreen(...)`,
+`AutomationExtension.onBackPressed()`, and the `@Composable AppIcon()` helper are **gone**. Thor no
+longer renders any Composable that lives inside your extension.
+
+Instead, your extension ships its **own exported Activity** for configuration. Thor launches it with
+an intent (`ThorExtensionContract.ACTION_CONFIGURE`), so the UI runs **in your extension's own
+process** with **its own bundled Compose/Asgard**. `AutomationExtension` is now purely:
+
+```kotlin
+suspend fun onTrigger(
+    context: Context,
+    eventType: String,
+    shellExecutor: ShellExecutor,
+    dataStore: ExtensionDataStore,
+)
+```
+
+### Why the model changed
+
+A config screen rendered *inside* Thor had to link, at runtime, against Thor's **minified**
+Compose/Asgard/kotlin-stdlib (R8-stripped, parent-first classloading). That is unwinnable across an
+independently-built plugin boundary — the reason the old in-host screen was fragile. With the config
+UI in your own Activity/process, **nothing `@Composable` crosses into Thor**, so your extension is
+self-contained and immune to Thor's R8.
 
 ---
 
-## Two ways an extension can present UI
+## Dependency scopes (this is the crux)
 
-| | **Composable screen** (recommended) | Launcher Activity (alternative) |
+| Dependency | Scope | Why |
 |---|---|---|
-| What you provide | A `@Composable ConfigurationScreen(...)` on your extension class | A normal `Activity` in your APK |
-| Where it runs | **Inside Thor's process**, in Thor's Compose runtime and `MaterialTheme` | **Your extension's own process** |
-| How it's shown | Thor renders it in **Settings → Manage Extensions** | Started as a separate screen |
-| Asgard / Compose scope | **`compileOnly`** — Thor provides them at runtime | `implementation` — you must bundle them |
-| Look & feel | Inherits Thor's theme automatically | You supply your own theme |
+| `thor-extension-api` | **`compileOnly`** | Only the classes Thor loads *into its own process* (`SampleAutomationExtension`, `SampleDebloatExtension`) touch it, and parent-first classloading resolves it to Thor's copy. Bundling it would also break the cross-classloader `instanceof` check Thor uses to recognise your extension. |
+| `asgard`, Compose, Material 3 | **`implementation`** (bundled) | Your config **Activity** runs in *your own* process, so it must carry its own UI toolkit. |
 
-**We recommend the Composable approach.** It's how Thor's own
-[`thor-automation-extension`](https://github.com/trinadhthatakula/Thor-Extensions) works: it feels
-native, needs no extra process, and your APK stays tiny because the host provides the UI toolkit.
-This template ships a working example of it.
-
-> The launcher-Activity option remains valid if you need a fully standalone screen — but then
-> Compose and Asgard must be `implementation` (bundled), because your Activity runs in your own
-> process. This template is configured for the recommended Composable approach.
+`ThorExtensionContract.ACTION_CONFIGURE` / `EXTRA_*` are inlined `const` strings, so reading them in
+your Activity carries **no** runtime dependency on the (compileOnly) contract.
 
 ---
 
-## How a Composable extension runs (this decides your dependency scopes)
+## How the pieces fit together
+
+```
+Thor's process                         │  Your extension's process
+───────────────────────────────────────┼──────────────────────────────────────────
+SampleAutomationExtension               │  SampleConfigActivity   (Compose UI)
+  • metadata (name/version/…)           │    • reads EXTRA_* theme hints from Thor
+  • onTrigger(context, event, …)  ──────┼──▶ • persists settings via ↓
+        │                               │  SampleConfigProvider   (exported ContentProvider)
+        └── reads settings back ────────┼──▶     • PRIVATE SharedPreferences
+            via provider IPC            │
+```
 
 1. Thor scans installed apps for the package prefix `com.valhalla.thor.ext.` and reads your
    `thor.extension.class` meta-data.
-2. It loads that class with a `PathClassLoader` whose **parent is Thor's own classloader**, and
-   casts it to a contract interface (`AutomationExtension`, `DebloatExtension`, …).
-3. When the user opens your extension, Thor calls your `ConfigurationScreen(...)` Composable
-   **directly, inside its own UI** — already wrapped in Thor's `MaterialTheme`.
-
-Because your code executes in **Thor's** process with **Thor's** classloader as the parent, the
-contract classes, Asgard, and Compose all resolve from the **host at runtime**. So you compile
-against them but must **not** ship them:
-
-```kotlin
-compileOnly(libs.thor.extension.api)   // com.trinadhthatakula:thor-extension-api:1.0.1
-compileOnly(libs.asgard)               // com.trinadhthatakula:asgard:1.0.0
-compileOnly(platform(libs.androidx.compose.bom))
-compileOnly(libs.androidx.ui)
-compileOnly(libs.androidx.material3)
-```
-
-Bundling the contract would also break the cross-classloader `instanceof` check Thor uses to
-recognize your extension. (A verified build of this template ships **zero** of these classes in the
-APK — see [Verifying](#verifying-your-build).)
+2. It loads that class with a `PathClassLoader` parented to Thor's classloader and casts it to a
+   contract interface (`AutomationExtension`, `DebloatExtension`, …) to show it and run `onTrigger`.
+3. When the user taps **Configure**, Thor starts your exported Activity via
+   `ACTION_CONFIGURE`, passing its resolved theme (`EXTRA_THEME_MODE` / `EXTRA_DYNAMIC_COLOR` /
+   `EXTRA_AMOLED`). Your Activity renders in **its own** process/theme and persists settings to your
+   **own** `ContentProvider`. `onTrigger` (in Thor's process) reads those settings back over the same
+   provider IPC.
 
 ---
 
@@ -77,15 +85,20 @@ APK — see [Verifying](#verifying-your-build).)
 thor-extension-template/
 ├── build.gradle.kts
 ├── settings.gradle.kts
+├── gradle.properties               # android.enableR8.fullMode=false (protects Compose default args)
 ├── gradle/
-│   └── libs.versions.toml          # thor-extension-api + asgard + compose pinned here
+│   └── libs.versions.toml          # thor-extension-api 3.0.0 (compileOnly) + asgard 2.0.0 (bundled)
 └── app/
-    ├── build.gradle.kts            # everything host-provided is compileOnly
+    ├── build.gradle.kts            # api compileOnly; Compose/Asgard implementation; minify on
+    ├── proguard-rules.pro          # keeps the name-referenced entry points
     └── src/main/
-        ├── AndroidManifest.xml     # points thor.extension.class at the active extension
+        ├── AndroidManifest.xml     # thor.extension.class + api.version 2 + exported Activity/provider
         └── java/com/valhalla/thor/ext/sample/
-            ├── SampleAutomationExtension.kt  # ← active: Composable screen built with Asgard
-            └── SampleDebloatExtension.kt     # alternative example: a data-only contract
+            ├── SampleAutomationExtension.kt  # metadata + onTrigger (loaded into Thor's process)
+            ├── SampleConfigActivity.kt       # exported config UI (translucent ModalBottomSheet)
+            ├── SampleConfigProvider.kt       # exported ContentProvider + Config keys/defaults
+            ├── ExtTheme.kt                   # copy of Thor's Asgardian theme (applies EXTRA_* hints)
+            └── SampleDebloatExtension.kt     # alternative example: a data-only contract, no UI
 ```
 
 ---
@@ -95,11 +108,10 @@ thor-extension-template/
 ### 1. Rename the package
 Thor discovers extensions by application IDs starting with `com.valhalla.thor.ext.`.
 - Change `applicationId` and `namespace` in `app/build.gradle.kts` (e.g. `com.valhalla.thor.ext.samsung`).
-- Move your sources to match.
+- Move your sources to match and update the `authorities` + `Config.AUTHORITY` to your package.
 
-### 2. Implement a contract
-
-**Recommended — a Composable screen** (`SampleAutomationExtension.kt`):
+### 2. Implement the contract
+`SampleAutomationExtension` stays free of Compose — metadata plus an optional `suspend onTrigger`:
 
 ```kotlin
 class MyExtension : AutomationExtension {
@@ -108,66 +120,97 @@ class MyExtension : AutomationExtension {
     override val version = "1.0.0"
     override val author = "Your Name"
 
-    // Optional background hook; no-op if you only need a settings screen.
-    override fun onTrigger(context: Context, eventType: String,
-                           shellExecutor: ShellExecutor, dataStore: ExtensionDataStore) {}
-
-    @Composable
-    override fun ConfigurationScreen(shellExecutor: ShellExecutor,
-                                     dataStore: ExtensionDataStore, onBack: () -> Unit) {
-        AsgardHeader(title = name, onNavigateBack = onBack)
-        // … build the rest with Asgard + Material 3; it inherits Thor's theme.
+    override suspend fun onTrigger(
+        context: Context, eventType: String,
+        shellExecutor: ShellExecutor, dataStore: ExtensionDataStore,
+    ) {
+        // Read your ContentProvider settings; run privileged shell commands; persist via dataStore.
     }
 }
 ```
 
-Thor hands you two host services in both methods:
-- `ShellExecutor.execute(cmd)` — run a command through Thor's active privilege gateway (root/Shizuku/Dhizuku) and get back `(exitCode, output)`.
-- `ExtensionDataStore` — `saveString` / `getString` / `deleteString` / `getAllKeys` for persistence (call off the main thread).
+Thor hands you two host services in `onTrigger`:
+- `ShellExecutor.execute(cmd)` — run a command through Thor's active privilege gateway
+  (root/Shizuku/Dhizuku) and get back `(exitCode, output)` (`suspend`).
+- `ExtensionDataStore` — `saveString` / `getString` / `deleteString` / `getAllKeys` for host-side
+  persistence (all `suspend`).
 
-**Alternative — a data-only extension** (`SampleDebloatExtension.kt`): implement `DebloatExtension`
-and return `ExtensionDebloatItem`s; no UI at all. Point the manifest at this class instead if that's
-all you need.
+### 3. Build the config UI in your own Activity
+`SampleConfigActivity` is a translucent `ModalBottomSheet` (manifest theme
+`Theme.Translucent.NoTitleBar`). It:
+- reads Thor's theme from the `EXTRA_*` intent extras and applies `SampleTheme` from `ExtTheme.kt`
+  (a verbatim copy of Thor's Asgardian palette — treat it as boilerplate you own);
+- persists each setting through `SampleConfigProvider` (your own exported `ContentProvider`).
 
-### 3. Declare the entry point
-In `app/src/main/AndroidManifest.xml`, point `thor.extension.class` at your implementation:
+Need a richer flow (lists, app pickers, multiple pages)? Swap the manifest theme to
+`@android:style/Theme.DeviceDefault.NoActionBar` and render a full-screen `Scaffold` instead — see
+Thor's own [`thor-automation-extension`](https://github.com/trinadhthatakula/Thor-Extensions).
+
+### 4. Declare the entry points
+`app/src/main/AndroidManifest.xml` must point `thor.extension.class` at your implementation, bump the
+API version to `2`, and export the config Activity (with the CONFIGURE intent-filter) + provider:
 
 ```xml
-<application android:hasCode="true">
-    <meta-data
-        android:name="thor.extension.class"
+<application android:hasCode="true" android:label="My Extension">
+    <meta-data android:name="thor.extension.class"
         android:value="com.valhalla.thor.ext.sample.SampleAutomationExtension" />
-    <meta-data
-        android:name="thor.extension.api.version"
-        android:value="1" />
+    <meta-data android:name="thor.extension.api.version" android:value="2" />
+
+    <provider
+        android:name=".SampleConfigProvider"
+        android:authorities="com.valhalla.thor.ext.sample.config"
+        android:exported="true" />
+
+    <activity
+        android:name=".SampleConfigActivity"
+        android:exported="true"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+        <intent-filter>
+            <action android:name="com.valhalla.thor.extension.action.CONFIGURE" />
+            <category android:name="android.intent.category.DEFAULT" />
+        </intent-filter>
+    </activity>
 </application>
 ```
 
-### 4. Build & install
+> **Data-only extensions** (like `SampleDebloatExtension`, which implements `DebloatExtension` and
+> returns `ExtensionDebloatItem`s) need **no** Activity or provider — just point
+> `thor.extension.class` at the data class and drop the UI pieces.
+
+### 5. Build & install
 ```bash
-./gradlew assembleDebug
+# Release (resolves thor-extension-api 3.0.0 from Maven Central). Supply a signing key (see below)
+# to get an installable APK; without one the release APK assembles but is unsigned.
+./gradlew :app:assembleRelease
+
+# Or an installable debug build:
+./gradlew :app:assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
-Open **Thor → Settings → Manage Extensions**, then tap your extension to open its screen.
+Open **Thor → Settings → Manage Extensions**, then tap your extension to open its config screen.
 
 ---
 
 ## Verifying your build
 
-Because every host-provided dependency is `compileOnly`, none of those classes should appear in your
-APK. To confirm:
+`thor-extension-api` is `compileOnly`, so **none** of its classes should appear in your APK:
 
 ```bash
 # Should print nothing — the contract is NOT bundled:
-$ANDROID_HOME/build-tools/*/dexdump app/build/outputs/apk/debug/*.dex \
+$ANDROID_HOME/build-tools/*/dexdump app/build/outputs/apk/release/*.apk \
   | grep "Class descriptor" | grep "com/valhalla/thor/extension/api"
 ```
 
+Asgard/Compose **will** appear (they are bundled by design — your Activity runs in its own process).
+
 ---
 
-## Security & Signature Verification
+## Signing & Security
 
 - **Debug builds of Thor** bypass signature checking so you can install and test extensions freely.
 - **Release builds of Thor** require every loaded extension to be signed with the **exact same
-  signing certificate** as Thor Core. To run a custom extension against a release build, sign it
-  with the identical certificate.
+  signing certificate** as Thor Core. To run a custom extension against a release build, sign it with
+  the identical certificate.
+- This template's `app/build.gradle.kts` reads a signing key from a gitignored `keystore.properties`
+  (`keyAlias`, `keyPassword`, `storeFile`, `storePassword`) or `EXT_*` CI env vars. Without either,
+  the release build still assembles but is left **unsigned**. **Never commit keys.**

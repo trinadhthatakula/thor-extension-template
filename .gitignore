@@ -6,3 +6,7 @@
 /app/build
 *.iml
 .kotlin
+# Signing material — never commit keys (see app/build.gradle.kts signingConfigs).
+keystore.properties
+*.jks
+*.keystore
