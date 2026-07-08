@@ -8,6 +8,8 @@ import com.valhalla.thor.extension.api.AutomationExtension
 import com.valhalla.thor.extension.api.ExtensionDataStore
 import com.valhalla.thor.extension.api.Logger
 import com.valhalla.thor.extension.api.ShellExecutor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The canonical Thor extension in the api 3.0.0 model. Thor loads THIS class into ITS OWN process (via
@@ -57,15 +59,23 @@ class SampleAutomationExtension : AutomationExtension {
         Logger.d("SampleExtension", "device model = ${output?.trim().orEmpty()}")
     }
 
-    /** Reads a boolean from [SampleConfigProvider]; the config UI writes to the extension's own prefs. */
-    private fun readBool(context: Context, key: String): Boolean = runCatching {
-        val uri = Uri.parse("content://" + Config.AUTHORITY)
-        context.contentResolver.call(uri, "get", key, null)?.getBoolean("value") == true
-    }.getOrDefault(false)
+    /**
+     * Reads a boolean from [SampleConfigProvider] (the config UI writes to the extension's own prefs).
+     * A `ContentResolver.call` is a synchronous IPC, so run it on [Dispatchers.IO] rather than block
+     * the (possibly main) thread onTrigger was invoked on.
+     */
+    private suspend fun readBool(context: Context, key: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val uri = Uri.parse("content://" + Config.AUTHORITY)
+            context.contentResolver.call(uri, "get", key, null)?.getBoolean("value") == true
+        }.getOrDefault(false)
+    }
 
     /** Reads an int from [SampleConfigProvider], falling back to [default] on any failure. */
-    private fun readInt(context: Context, key: String, default: Int): Int = runCatching {
-        val uri = Uri.parse("content://" + Config.AUTHORITY)
-        context.contentResolver.call(uri, "getInt", key, null)?.getInt("value") ?: default
-    }.getOrDefault(default)
+    private suspend fun readInt(context: Context, key: String, default: Int): Int = withContext(Dispatchers.IO) {
+        runCatching {
+            val uri = Uri.parse("content://" + Config.AUTHORITY)
+            context.contentResolver.call(uri, "getInt", key, null)?.getInt("value") ?: default
+        }.getOrDefault(default)
+    }
 }

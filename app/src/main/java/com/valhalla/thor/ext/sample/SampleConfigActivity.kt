@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import com.valhalla.asgard.components.AsgardLabeledSlider
 import com.valhalla.asgard.components.AsgardSettingToggleRow
 import com.valhalla.thor.extension.api.ThorExtensionContract
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -73,6 +76,7 @@ class SampleConfigActivity : ComponentActivity() {
 private fun SampleConfigSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val uri = Uri.parse("content://" + Config.AUTHORITY)
+    val scope = rememberCoroutineScope()
 
     // Seed each control from the provider (same-process read).
     var enabled by remember { mutableStateOf(getBool(ctx, uri, Config.KEY_ENABLED)) }
@@ -107,7 +111,8 @@ private fun SampleConfigSheet(onDismiss: () -> Unit) {
                 checked = enabled,
                 onCheckedChange = { v ->
                     enabled = v
-                    setBool(ctx, uri, Config.KEY_ENABLED, v)
+                    // Persist off the UI thread — a ContentResolver.call is a synchronous IPC.
+                    scope.launch(Dispatchers.IO) { setBool(ctx, uri, Config.KEY_ENABLED, v) }
                 },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -121,9 +126,11 @@ private fun SampleConfigSheet(onDismiss: () -> Unit) {
                         intervalMinutes = f.roundToInt()
                             .coerceIn(Config.MIN_INTERVAL_MINUTES, Config.MAX_INTERVAL_MINUTES)
                     },
-                    // Persist only when the drag ends — avoids an IPC per frame.
+                    // Persist only when the drag ends — avoids an IPC per frame — and off the UI thread.
                     onValueChangeFinished = {
-                        setInt(ctx, uri, Config.KEY_INTERVAL_MINUTES, intervalMinutes)
+                        scope.launch(Dispatchers.IO) {
+                            setInt(ctx, uri, Config.KEY_INTERVAL_MINUTES, intervalMinutes)
+                        }
                     },
                     valueRange = Config.MIN_INTERVAL_MINUTES.toFloat()..
                             Config.MAX_INTERVAL_MINUTES.toFloat(),

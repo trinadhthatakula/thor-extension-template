@@ -197,7 +197,7 @@ Open **Thor → Settings → Manage Extensions**, then tap your extension to ope
 
 ```bash
 # Should print nothing — the contract is NOT bundled:
-$ANDROID_HOME/build-tools/*/dexdump app/build/outputs/apk/release/*.dex \
+$ANDROID_HOME/build-tools/*/dexdump app/build/outputs/apk/release/*.apk \
   | grep "Class descriptor" | grep "com/valhalla/thor/extension/api"
 ```
 

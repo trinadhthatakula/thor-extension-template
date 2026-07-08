@@ -42,15 +42,31 @@ class SampleConfigProvider : ContentProvider() {
     override fun onCreate() = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
-        val ctx = context!!
+        val ctx = context ?: return Bundle()
+        // Security: the provider is exported so Thor (onTrigger runs in Thor's process) and this
+        // extension's own config UI can reach it — but NOT arbitrary apps. getCallingPackage() is
+        // attested by the system against the caller's UID, so it's a trustworthy allowlist gate. A
+        // null caller means a same-process call (our own config UI), which is fine.
+        val caller = callingPackage
+        if (caller != null && caller != ctx.packageName && caller !in Config.THOR_PACKAGES) {
+            throw SecurityException("Unauthorized caller: $caller")
+        }
         val prefs = ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE)
         val out = Bundle()
         // The key is the `arg`; defaults to KEY_ENABLED so a null-arg caller still works.
         val key = arg ?: Config.KEY_ENABLED
         when (method) {
-            "set" -> prefs.edit().putBoolean(key, extras?.getBoolean("value") == true).apply()
+            // Only write when the caller actually supplied "value" — Bundle.getBoolean/getInt return
+            // false/0 for a MISSING key, which would silently clobber the real setting with a default.
+            "set" -> {
+                val value = if (extras?.containsKey("value") == true) extras.getBoolean("value") else boolDefault(key)
+                prefs.edit().putBoolean(key, value).apply()
+            }
             "get" -> out.putBoolean("value", prefs.getBoolean(key, boolDefault(key)))
-            "setInt" -> prefs.edit().putInt(key, extras?.getInt("value") ?: intDefault(key)).apply()
+            "setInt" -> {
+                val value = if (extras?.containsKey("value") == true) extras.getInt("value") else intDefault(key)
+                prefs.edit().putInt(key, value).apply()
+            }
             "getInt" -> out.putInt("value", prefs.getInt(key, intDefault(key)))
         }
         return out
